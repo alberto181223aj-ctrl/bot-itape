@@ -29,20 +29,30 @@ app.post('/webhook', async (req, res) => {
     }
     await enviar(num, '🎲 DISPONIVEIS:\n' + livres.join(', ') + '\n\nDigite !quero 15 por exemplo');
   } else if (t.indexOf('!quero') === 0) {
-    const n = parseInt(t.replace('!quero', ''));
-    if (!n) return await enviar(num, 'Digite ex: !quero 15');
-    let existe = false;
-    for (let v of vendas) if (v.numero === n) existe = true;
-    if (existe) return await enviar(num, 'Numero ' + n + ' ja vendido!');
-    vendas.push({ numero: n, comprador: num, pago: false });
-    await enviar(num, '✅ RESERVADO! Numero ' + n + '\nPix: 15 99871-3782\nNome: Alberto Apo Oliveira\nValor: R$ 5,00\nDepois digite !pago ' + n);
+    let parte = t.replace('!quero', '').trim();
+    let lista = parte.split(',').map(function (s) { return parseInt(s.trim()); }).filter(function (n) { return n && n >= 1 && n <= 100; });
+    if (lista.length === 0) return await enviar(num, 'Digite ex: !quero 15 ou !quero 15,2,3,4');
+    let ja = [];
+    let novos = [];
+    for (let n of lista) {
+      let existe = false;
+      for (let v of vendas) if (v.numero === n) existe = true;
+      if (existe) ja.push(n); else novos.push(n);
+    }
+    for (let n of novos) vendas.push({ numero: n, comprador: num, pago: false });
+    let texto = '';
+    if (novos.length > 0) texto += '✅ RESERVADO! Numeros: ' + novos.join(', ') + '\nPix: 15 99871-3782\nNome: Alberto Apo Oliveira\nValor total: R$ ' + (novos.length * 5) + ',00\nDepois digite !pago ' + novos.join(',');
+    if (ja.length > 0) texto += '\n\n⚠️ Ja vendidos: ' + ja.join(', ');
+    await enviar(num, texto);
   } else if (t.indexOf('!pago') === 0) {
-    const n = parseInt(t.replace('!pago', ''));
-    let v = null;
-    for (let x of vendas) if (x.numero === n && x.comprador === num) v = x;
-    if (!v) return await enviar(num, 'Nao achei sua reserva');
-    v.pago = true;
-    await enviar(num, '🎉 PAGO! Numero ' + n + ' confirmado! Boa sorte!');
+    let parte = t.replace('!pago', '').trim();
+    let lista = parte.split(',').map(function (s) { return parseInt(s.trim()); }).filter(function (n) { return n; });
+    let ok = [];
+    for (let n of lista) {
+      for (let v of vendas) if (v.numero === n && v.comprador === num) { v.pago = true; ok.push(n); }
+    }
+    if (ok.length === 0) return await enviar(num, 'Nao achei sua reserva');
+    await enviar(num, '🎉 PAGO! Numeros ' + ok.join(', ') + ' confirmados! Boa sorte!');
   } else if (t === '!lista') {
     let l = 'Nenhuma venda';
     if (vendas.length > 0) {
