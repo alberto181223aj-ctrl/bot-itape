@@ -59,12 +59,18 @@ app.post('/webhook', async (req, res) => {
     if (ok.length === 0) return await enviar(num, 'Nao achei sua reserva');
     await enviar(num, '🎉 PAGO! Numeros ' + ok.join(', ') + ' confirmados! Boa sorte!');
   } else if (t === '!lista') {
-    let l = 'Nenhuma venda';
-    if (vendas.length > 0) {
-      l = '';
-      for (let v of vendas) l = l + v.numero + ' - ' + v.comprador + ' - ' + (v.pago ? 'Pago ✅' : 'Aguardando ⏳') + '\n';
+    if (vendas.length === 0) return await enviar(num, 'Nenhuma venda ainda');
+    let l = '🎰 ITAPE DA SORTE - VENDIDOS 🎰\n\n';
+    let pagos = 0;
+    for (let v of vendas) {
+      let fim = v.comprador.slice(-4);
+      let icone = v.pago ? '✅' : '⏳';
+      let status = v.pago ? 'Pago' : 'Aguardando';
+      if (v.pago) pagos++;
+      l = l + icone + ' ' + v.numero + ' - *' + fim + ' - ' + status + '\n';
     }
-    await enviar(num, '📋 VENDAS:\n' + l);
+    l = l + '\n📊 Vendidos: ' + vendas.length + ' / 100\n✅ Pagos: ' + pagos + '\n\nQuer comprar? Chama no privado 15 99871-3782 e digite !numeros';
+    await enviar(num, l);
   }
   res.sendStatus(200);
 });
