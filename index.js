@@ -35,7 +35,7 @@ app.post('/webhook', async (req, res) => {
     for (let v of vendas) if (v.numero === n) existe = true;
     if (existe) return await enviar(num, 'Numero ' + n + ' ja vendido!');
     vendas.push({ numero: n, comprador: num, pago: false });
-    await enviar(num, '✅ RESERVADO! Numero ' + n + '\nPix: SUA CHAVE PIX\nValor: R$ 5,00\nDepois digite !pago ' + n);
+    await enviar(num, '✅ RESERVADO! Numero ' + n + '\nPix: 15 99871-3782\nNome: Alberto Apo Oliveira\nValor: R$ 5,00\nDepois digite !pago ' + n);
   } else if (t.indexOf('!pago') === 0) {
     const n = parseInt(t.replace('!pago', ''));
     let v = null;
