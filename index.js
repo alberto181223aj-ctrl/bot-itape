@@ -19,7 +19,7 @@ app.post('/webhook', async (req, res) => {
   if (!msg || !num || (d.key && d.key.fromMe)) return res.sendStatus(200);
   const t = msg.toLowerCase().trim();
   if (t === '!quero') {
-    await enviar(num, '🎰 ITAPE DA SORTE 🎰\nDigite !numeros para ver os números');
+    await enviar(num, '🎰 ITAPE DA SORTE 🎰\nDigite !numeros para ver os números\nDigite !meus para ver seus números');
   } else if (t === '!numeros') {
     let livres = [];
     for (let i = 1; i <= 100; i++) {
@@ -27,7 +27,12 @@ app.post('/webhook', async (req, res) => {
       for (let v of vendas) if (v.numero === i) achou = true;
       if (!achou) livres.push(i);
     }
-    await enviar(num, '🎲 DISPONIVEIS:\n' + livres.join(', ') + '\n\nDigite !quero 15 por exemplo');
+    await enviar(num, '🎲 DISPONIVEIS:\n' + livres.join(', ') + '\n\nDigite !quero 15 por exemplo\nDigite !meus para ver os seus');
+  } else if (t === '!meus') {
+    let meus = [];
+    for (let v of vendas) if (v.comprador === num) meus.push(v.numero + ' - ' + (v.pago ? 'Pago ✅' : 'Aguardando pagamento ⏳'));
+    if (meus.length === 0) return await enviar(num, 'Você ainda não reservou nenhum número.\nDigite !numeros para ver os disponíveis');
+    await enviar(num, '🎟️ SEUS NUMEROS:\n' + meus.join('\n') + '\n\nPix: 15 99871-3782\nValor: R$ 5,00 cada');
   } else if (t.indexOf('!quero') === 0) {
     let parte = t.replace('!quero', '').trim();
     let lista = parte.split(',').map(function (s) { return parseInt(s.trim()); }).filter(function (n) { return n && n >= 1 && n <= 100; });
@@ -41,7 +46,7 @@ app.post('/webhook', async (req, res) => {
     }
     for (let n of novos) vendas.push({ numero: n, comprador: num, pago: false });
     let texto = '';
-    if (novos.length > 0) texto += '✅ RESERVADO! Numeros: ' + novos.join(', ') + '\nPix: 15 99871-3782\nNome: Alberto Apo Oliveira\nValor total: R$ ' + (novos.length * 5) + ',00\nDepois digite !pago ' + novos.join(',');
+    if (novos.length > 0) texto += '✅ RESERVADO! Numeros: ' + novos.join(', ') + '\nSeu numero: ' + num + '\nPix: 15 99871-3782\nNome: Alberto Apo Oliveira\nValor total: R$ ' + (novos.length * 5) + ',00\nDepois digite !pago ' + novos.join(',');
     if (ja.length > 0) texto += '\n\n⚠️ Ja vendidos: ' + ja.join(', ');
     await enviar(num, texto);
   } else if (t.indexOf('!pago') === 0) {
@@ -57,7 +62,7 @@ app.post('/webhook', async (req, res) => {
     let l = 'Nenhuma venda';
     if (vendas.length > 0) {
       l = '';
-      for (let v of vendas) l = l + v.numero + ' - ' + (v.pago ? 'Pago' : 'Aguardando') + '\n';
+      for (let v of vendas) l = l + v.numero + ' - ' + v.comprador + ' - ' + (v.pago ? 'Pago ✅' : 'Aguardando ⏳') + '\n';
     }
     await enviar(num, '📋 VENDAS:\n' + l);
   }
