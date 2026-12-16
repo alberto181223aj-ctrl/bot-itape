@@ -1,93 +1,56 @@
 const express = require('express');
 const app = express();
 app.use(express.json());
-
-const EVOLUTION_URL = process.env.EVOLUTION_API_URL;
-const API_KEY = process.env.EVOLUTION_API_KEY;
-const INSTANCE = process.env.INSTANCE_NAME;
+const U = process.env.EVOLUTION_API_URL;
+const K = process.env.EVOLUTION_API_KEY;
+const I = process.env.INSTANCE_NAME;
 const PORT = process.env.PORT || 3000;
-
-let vendidos = {};
-let reservas = {};
-
-function extrairNumeros(texto) {
-  const m = texto.match(/\d+/g);
-  if (!m) return [];
-  const unicos = [];
-  for (let i = 0; i < m.length; i++) {
-    const n = parseInt(m[i]);
-    if (n >= 0 && n <= 99 && unicos.indexOf(n) === -1) unicos.push(n);
-  }
-  return unicos;
+let vendidos = {}, reservas = {};
+function fmt(n){let s=String(n); if(s.length===1)s='0'+s; return s;}
+function nums(t){let m=t.match(/\d+/g); if(!m)return[]; let a=[]; for(let x of m){let n=parseInt(x); if(n>=0&&n<=99&&a.indexOf(n)===-1)a.push(n);} return a;}
+function disp(){let l=[]; for(let i=0;i<=99;i++){if(!vendidos[i]&&!reservas[i])l.push(fmt(i));} return l.join(' ');}
+function pagos(){let l=[]; for(let n in vendidos)l.push(fmt(n)+' - '+vendidos[n]); if(!l.length)return 'Nenhum numero pago ainda'; return l.join('\n');}
+async function env(tel,txt){try{let r=await fetch(U+'/message/sendText/'+I,{method:'POST',headers:{'Content-Type':'application/json','apikey':K},body:JSON.stringify({number:tel,text:txt})}); console.log('Resp: '+r.status+' '+(await r.text()));}catch(e){console.log('Erro: '+e.message);}}
+async function listas(tel){await env(tel,'Numeros DISPONIVEIS: '+disp()); await env(tel,'Numeros PAGOS:\n'+pagos());}
+app.post('/webhook',async(req,res)=>{
+res.send('ok');
+try{
+let d=req.body?(req.body.data||req.body):{};
+let msg='';
+if(d.message&&d.message.conversation)msg=d.message.conversation;
+else if(d.message&&d.message.extendedTextMessage)msg=d.message.extendedTextMessage.text;
+if(!msg)return;
+let tel='';
+if(d.key&&d.key.remoteJidAlt)tel=d.key.remoteJidAlt.replace('@s.whatsapp.net','').replace('@lid','');
+else if(d.key&&d.key.remoteJid)tel=d.key.remoteJid.replace('@s.whatsapp.net','').replace('@lid','');
+let nome=d.pushName||'Amigo';
+let eu=d.key&&d.key.fromMe?true:false;
+let baixo=msg.toLowerCase();
+console.log('Chegou: '+nome+' '+tel+' '+msg);
+if(eu&&baixo.indexOf('pago')!==-1){
+let arr=[];
+for(let n in reservas){if(reservas[n].telefone===tel)arr.push(n);}
+if(!arr.length)return;
+for(let n of arr){vendidos[n]=reservas[n].nome; delete reservas[n];}
+let f=arr.map(fmt).join(', ');
+await env(tel,'Pagamento confirmado, '+nome+'! Seus numeros sao: '+f+' Boa sorte!');
+await listas(tel);
+return;
 }
-
-function fmt(n) {
-  let s = String(n);
-  if (s.length === 1) s = '0' + s;
-  return s;
+if(eu)return;
+if(baixo.indexOf('lista')!==-1||baixo.indexOf('disponivel')!==-1||baixo.indexOf('pagos')!==-1||baixo.indexOf('vendidos')!==-1){await listas(tel); return;}
+if(baixo.indexOf('quero')!==-1||baixo.indexOf('numero')!==-1||baixo.indexOf('número')!==-1){
+let ns=nums(msg);
+if(!ns.length){await env(tel,'Oi '+nome+'! Me fala os numeros, ex: Quero numero 1, 2, 3'); return;}
+let ja=ns.filter(n=>vendidos[n]);
+if(ja.length){await env(tel,'Ops! Esses ja foram vendidos: '+ja.join(', ')); await listas(tel); return;}
+let liv=ns.filter(n=>!vendidos[n]&&!reservas[n]);
+for(let n of liv)reservas[n]={nome:nome,telefone:tel};
+let f=liv.map(fmt).join(', ');
+await env(tel,'Reservei pra voce: '+f+' Faz o Pix de R$'+(liv.length*5)+',00 para 15 99871-3782 e manda o comprovante aqui!');
+await listas(tel);
 }
-
-function listaDisponiveis() {
-  let lista = [];
-  for (let i = 0; i <= 99; i++) {
-    if (!vendidos[i] && !reservas[i]) lista.push(fmt(i));
-  }
-  return lista.join(' ');
-}
-
-function listaPagos() {
-  let lista = [];
-  for (let n in vendidos) {
-    lista.push(fmt(n) + ' - ' + vendidos[n]);
-  }
-  if (lista.length === 0) return 'Nenhum numero pago ainda';
-  return lista.join('\n');
-}
-
-async function enviar(telefone, texto) {
-  try {
-    const url = EVOLUTION_URL + '/message/sendText/' + INSTANCE;
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': API_KEY },
-      body: JSON.stringify({ number: telefone, text: texto })
-    });
-    const txt = await r.text();
-    console.log('Resposta Evolution: ' + r.status + ' ' + txt);
-  } catch (e) { console.log('Erro enviar: ' + e.message); }
-}
-
-async function enviarListas(telefone) {
-  await enviar(telefone, 'Numeros DISPONIVEIS: ' + listaDisponiveis());
-  await enviar(telefone, 'Numeros PAGOS:\n' + listaPagos());
-}
-
-app.post('/webhook', async (req, res) => {
-  res.send('ok');
-  try {
-    const data = req.body ? (req.body.data || req.body) : {};
-    let msg = '';
-    if (data.message && data.message.conversation) msg = data.message.conversation;
-    else if (data.message && data.message.extendedTextMessage && data.message.extendedTextMessage.text) msg = data.message.extendedTextMessage.text;
-    if (!msg) return;
-
-    let telefone = '';
-    if (data.key && data.key.remoteJidAlt) telefone = data.key.remoteJidAlt.replace('@s.whatsapp.net', '').replace('@lid', '');
-    else if (data.key && data.key.remoteJid) telefone = data.key.remoteJid.replace('@s.whatsapp.net', '').replace('@lid', '');
-
-    const nome = data.pushName || 'Amigo';
-    const souEu = data.key && data.key.fromMe ? true : false;
-    const texto = msg;
-    const textoBaixo = texto.toLowerCase();
-
-    console.log('Chegou: ' + nome + ' ' + telefone + ' ' + texto);
-
-    if (souEu && textoBaixo.indexOf('pago') !== -1) {
-      let numerosDaPessoa = [];
-      for (let n in reservas) {
-        if (reservas[n].telefone === telefone) numerosDaPessoa.push(n);
-      }
-      if (numerosDaPessoa.length === 0) return;
-      for (let i = 0; i < numerosDaPessoa.length; i++) {
-        const n = numerosDaPessoa[i];
-        vendidos[n] = reservas[n].
+}catch(e){console.log('Erro: '+e.message);}
+});
+app.get('/',(req,res)=>res.send('Bot ON'));
+app.listen(PORT,()=>console.log('Bot ligado '+PORT));
