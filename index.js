@@ -1,90 +1,10 @@
-const express = require('express');
-const app = express();
-app.use(express.json());
-const U = process.env.EVOLUTION_API_URL;
-const K = process.env.EVOLUTION_API_KEY;
-const I = process.env.INSTANCE_NAME;
-const PORT = process.env.PORT || 3000;
-let vendidos = {};
-vendidos['11'] = '*9781';
-vendidos['15'] = '*1739';
-vendidos['16'] = '*1739';
-vendidos['44'] = '*7865';
-vendidos['78'] = '*7865';
-let reservas = {};
-function fmt(n){
-let s = String(n);
-if(s.length===1) s = '0'+s;
-return s;
-}
-function nums(t){
-let m = t.match(/\d+/g);
-if(!m) return [];
-let a = [];
-for(let x of m){
-let n = parseInt(x);
-if(n>=1 && n<=100 && a.indexOf(n)===-1) a.push(n);
-}
-return a;
-}
-function pagosArr(){
-let l = [];
-for(let n in vendidos) l.push(fmt(n)+' - '+vendidos[n]);
-if(!l.length) l.push('Nenhum pago ainda');
-return l;
-}
-function limpaTel(s){
-if(!s) return '';
-let c = String.fromCharCode(64);
-let p = s.split(c);
-return p[0];
-}
-async function sendImg(tel,b64,titulo){
-let url = U + '/message/sendMedia/' + I;
-let body = {};
-body.number = tel;
-body.mediatype = 'image';
-body.mimetype = 'image/png';
-body.caption = titulo;
-body.media = b64;
-await fetch(url,{
-method:'POST',
-headers:{'Content-Type':'application/json','apikey':K},
-body:JSON.stringify(body)
-});
-}
-function trevo(img,cx,cy){
-let verde = 0x22c55eff;
-let pts = [[-22,-22],[22,-22],[-22,22],[22,22]];
-for(let p of pts){
-for(let y=-22;y<=22;y++){
-for(let x=-22;x<=22;x++){
-if(x*x+y*y<=484){
-img.setPixelColor(verde,cx+p[0]+x,cy+p[1]+y);
-}
-}
-}
-}
-for(let y=0;y<30;y++){
-img.setPixelColor(verde,cx,cy+20+y);
-}
-}
-async function envImg(tel,titulo,linhas,corHex){
-try{
-const Jimp = require('jimp');
-let altura = 280 + linhas.length*60;
-let img = new Jimp(1000,altura,corHex);
-let f1 = await Jimp.loadFont(Jimp.FONT_SANS_64_WHITE);
-let f2 = await Jimp.loadFont(Jimp.FONT_SANS_32_WHITE);
-trevo(img,80,70);
-trevo(img,920,70);
-img.print(f1,0,40,{text:'ITAPE DA SORTE',alignmentX:Jimp.HORIZONTAL_ALIGN_CENTER},1000,80);
-img.print(f2,0,140,{text:titulo,alignmentX:Jimp.HORIZONTAL_ALIGN_CENTER},1000,50);
-let y = 220;
-for(let lin of linhas){
-img.print(f2,0,y,{text:lin,alignmentX:Jimp.HORIZONTAL_ALIGN_CENTER},1000,50);
-y = y + 55;
-}
-let mime = Jimp.MIME_PNG;
-let full = await img.getBase64Async(mime);
-let partes
+const e=require('express'),a=e(),U=process.env.EVOLUTION_API_URL,K=process.env.EVOLUTION_API_KEY,I=process.env.INSTANCE_NAME,P=process.env.PORT||3000;
+a.use(e.json());let v={'11':'*9781','15':'*1739','16':'*1739','44':'*7865','78':'*7865'},r={};
+let f=n=>{let s=String(n);return s.length==1?'0'+s:s};
+let ns=t=>{let m=t.match(/\d+/g);if(!m)return[];let a=[];for(let x of m){let n=parseInt(x);if(n>=1&&n<=100&&a.indexOf(n)==-1)a.push(n)}return a};
+let pg=()=>{let l=[];for(let n in v)l.push(f(n)+' - '+v[n]);return l.length?l.join('\n'):'Nenhum pago ainda'};
+let env=async(tel,txt)=>{await fetch(U+'/message/sendText/'+I,{method:'POST',headers:{'Content-Type':'application/json',apikey:K},body:JSON.stringify({number:tel,text:txt})})};
+let lis=async tel=>{await env(tel,'ITAPE DA SORTE - VENDIDOS\n\n'+pg()+'\n\nVendidos: '+Object.keys(v).length+' / 100')};
+let lt=s=>{if(!s)return'';return s.split(String.fromCharCode(64))[0]};
+a.post('/webhook',async(q,s)=>{s.send('ok');try{let d=q.body;if(d&&d.data)d=d.data;let m='';if(d.message&&d.message.conversation)m=d.message.conversation;if(d.message&&d.message.extendedTextMessage)m=d.message.extendedTextMessage.text;if(!m)return;let tel='';if(d.key&&d.key.remoteJidAlt)tel=lt(d.key.remoteJidAlt);else if(d.key&&d.key.remoteJid)tel=lt(d.key.remoteJid);let no=d.pushName||'Amigo',eu=d.key&&d.key.fromMe,b=m.toLowerCase();if(eu&&b.indexOf('pago')!=-1){let ar=[];for(let n in r)if(r[n].telefone==tel)ar.push(n);if(!ar.length)return;for(let n of ar){v[n]=r[n].nome;delete r[n]}let f2=ar.map(f).join(', ');await env(tel,'Pagamento confirmado, '+no+'! Seus numeros: '+f2+' Boa sorte!');await lis(tel);return}if(eu)return;if(b.indexOf('lista')!=-1||b.indexOf('pagos')!=-1){await lis(tel);return}if(b.indexOf('quero')!=-1||b.indexOf('numero')!=-1){let n2=ns(m);if(!n2.length){await env(tel,'Oi '+no+'! Me fala os numeros, ex: Quero numero 1, 2, 3');return}let ja=n2.filter(n=>v[n]);if(ja.length){await env(tel,'Ops! Esses ja foram vendidos: '+ja.join(', '));await lis(tel);return}let liv=n2.filter(n=>!v[n]&&!r[n]);for(let n of liv)r[n]={nome:no,telefone:tel};let f2=liv.map(f).join(', ');await env(tel,'Reservei pra voce: '+f2+' Pix R$'+(liv.length*5)+',00 para 15 99871-3782');await lis(tel)}}catch(err){console.log('Erro: '+err.message)}});
+a.get('/',(q,s)=>s.send('Bot ON'));a.listen(P,()=>console.log('Bot ligado '+P));
