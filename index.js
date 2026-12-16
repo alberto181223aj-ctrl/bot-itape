@@ -21,32 +21,31 @@ function extrairNumeros(texto) {
   return unicos;
 }
 
-function listaDisponiveis() {
-  let lista = [];
-  for (let i = 0; i <= 99; i++) {
-    if (!vendidos[i] && !reservas[i]) {
-      let s = String(i);
-      if (s.length === 1) s = '0' + s;
-      lista.push(s);
-    }
-  }
-  return lista.join(' ');
-}
-
 function fmt(n) {
   let s = String(n);
   if (s.length === 1) s = '0' + s;
   return s;
 }
 
+function listaDisponiveis() {
+  let lista = [];
+  for (let i = 0; i <= 99; i++) {
+    if (!vendidos[i] && !reservas[i]) lista.push(fmt(i));
+  }
+  return lista.join(' ');
+}
+
 async function enviar(telefone, texto) {
   try {
     const url = EVOLUTION_URL + '/message/sendText/' + INSTANCE;
-    await fetch(url, {
+    console.log('Tentando enviar para: ' + telefone);
+    const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': API_KEY },
       body: JSON.stringify({ number: telefone, text: texto })
     });
+    const txt = await r.text();
+    console.log('Resposta Evolution: ' + r.status + ' ' + txt);
   } catch (e) { console.log('Erro enviar: ' + e.message); }
 }
 
@@ -59,7 +58,10 @@ app.post('/webhook', async (req, res) => {
     else if (data.message && data.message.extendedTextMessage && data.message.extendedTextMessage.text) msg = data.message.extendedTextMessage.text;
     if (!msg) return;
 
-    const telefone = (data.key && data.key.remoteJid ? data.key.remoteJid : '').replace('@s.whatsapp.net', '');
+    let telefone = '';
+    if (data.key && data.key.remoteJidAlt) telefone = data.key.remoteJidAlt.replace('@s.whatsapp.net', '').replace('@lid', '');
+    else if (data.key && data.key.remoteJid) telefone = data.key.remoteJid.replace('@s.whatsapp.net', '').replace('@lid', '');
+
     const nome = data.pushName || 'Amigo';
     const souEu = data.key && data.key.fromMe ? true : false;
     const texto = msg;
