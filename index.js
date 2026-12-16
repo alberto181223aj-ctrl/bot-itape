@@ -5,13 +5,14 @@ const U = process.env.EVOLUTION_API_URL;
 const K = process.env.EVOLUTION_API_KEY;
 const I = process.env.INSTANCE_NAME;
 const PORT = process.env.PORT || 3000;
-let vendidos = {}, reservas = {};
+let vendidos = {'11':'*9781','15':'*1739','16':'*1739','44':'*7865','78':'*7865'};
+let reservas = {};
 function fmt(n){let s=String(n); if(s.length===1)s='0'+s; return s;}
-function nums(t){let m=t.match(/\d+/g); if(!m)return[]; let a=[]; for(let x of m){let n=parseInt(x); if(n>=0&&n<=99&&a.indexOf(n)===-1)a.push(n);} return a;}
-function disp(){let l=[]; for(let i=0;i<=99;i++){if(!vendidos[i]&&!reservas[i])l.push(fmt(i));} return l.join(' ');}
+function nums(t){let m=t.match(/\d+/g); if(!m)return[]; let a=[]; for(let x of m){let n=parseInt(x); if(n>=1&&n<=100&&a.indexOf(n)===-1)a.push(n);} return a;}
+function disp(){let l=[]; for(let i=1;i<=100;i++){if(!vendidos[i]&&!reservas[i])l.push(i);} return l.join(', ');}
 function pagos(){let l=[]; for(let n in vendidos)l.push(fmt(n)+' - '+vendidos[n]); if(!l.length)return 'Nenhum numero pago ainda'; return l.join('\n');}
 async function env(tel,txt){try{let r=await fetch(U+'/message/sendText/'+I,{method:'POST',headers:{'Content-Type':'application/json','apikey':K},body:JSON.stringify({number:tel,text:txt})}); console.log('Resp: '+r.status+' '+(await r.text()));}catch(e){console.log('Erro: '+e.message);}}
-async function listas(tel){await env(tel,'Numeros DISPONIVEIS: '+disp()); await env(tel,'Numeros PAGOS:\n'+pagos());}
+async function listas(tel){await env(tel,'ITAPE DA SORTE - VENDIDOS\n\n'+pagos()+'\n\nVendidos: '+Object.keys(vendidos).length+' / 100\nPagos: '+Object.keys(vendidos).length+'\n\nDISPONIVEIS:\n'+disp());}
 app.post('/webhook',async(req,res)=>{
 res.send('ok');
 try{
