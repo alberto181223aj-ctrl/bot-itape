@@ -1,9 +1,15 @@
-// BOT ITAPE DA SORTE - MODO SIMPLES
-// Pessoa fala: Quero número 1,2,3
-// Você fala: pago ok
+const express = require('express');
+const app = express();
+app.use(express.json());
 
-const vendidos = {}; // numero -> nome
-const reservas = {}; // numero -> { nome, telefone }
+const EVOLUTION_URL = process.env.EVOLUTION_API_URL;
+const API_KEY = process.env.EVOLUTION_API_KEY;
+const INSTANCE = process.env.INSTANCE_NAME;
+const PORT = process.env.PORT || 3000;
+
+// Memoria - vendidos e reservas
+let vendidos = {}; // numero -> nome
+let reservas = {}; // numero -> { nome, telefone }
 
 function extrairNumeros(texto) {
   const m = texto.match(/\d+/g);
@@ -19,72 +25,71 @@ function listaDisponiveis() {
   return lista.join(' ');
 }
 
-function textoListaParaGrupo() {
-  let vendidosTxt = '';
-  for (let n in vendidos) {
-    vendidosTxt += \n${String(n).padStart(2,'0')} - ${vendidos[n]};
-  }
-  if (!vendidosTxt) vendidosTxt = '\nNenhum ainda';
-  return 🎰 LISTA ATUALIZADA - ITAPE DA SORTE 🍀\nPrêmio: R$300,00 - Só R$5,00\n\n✅ VENDIDOS:${vendidosTxt}\n\n🟢 DISPONÍVEIS:\n${listaDisponiveis()}\n\nPra comprar, chama no privado: 15 99871-3782;
-}
-
-// ESSA FUNÇÃO É CHAMADA QUANDO CHEGA MENSAGEM
-async function aoReceberMensagem({ nome, telefone, texto, enviar, souEu }) {
-
-  const textoBaixo = texto.toLowerCase();
-
-  // 1. VOCÊ ESCREVEU "pago ok" NO CHAT DA PESSOA
-  if (souEu && textoBaixo.includes('pago')) {
-    // Pega a reserva dessa pessoa
-    let numerosDaPessoa = [];
-    for (let n in reservas) {
-      if (reservas[n].telefone === telefone) numerosDaPessoa.push(n);
-    }
-    if (numerosDaPessoa.length === 0) return;
-
-    numerosDaPessoa.forEach(n => {
-      vendidos[n] = reservas[n].nome;
-      delete reservas[n];
+async function enviar(telefone, texto) {
+  try {
+    await fetch(${EVOLUTION_URL}/message/sendText/${INSTANCE}, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': API_KEY },
+      body: JSON.stringify({ number: telefone, text: texto })
     });
-
-    const numsFormatados = numerosDaPessoa.map(n => String(n).padStart(2,'0')).join(', ');
-
-    // Manda só pra ela os números dela
-    await enviar(✅ Pagamento confirmado, ${nome}! Seus números são: ${numsFormatados} 🍀 Boa sorte!);
-
-    // Manda pra VOCÊ a lista nova pronta pra colar no grupo
-    // Aqui você vai receber a lista atualizada
-    console.log('LISTA NOVA PARA O GRUPO:\n' + textoListaParaGrupo());
-    return;
-  }
-
-  // 2. PESSOA FALA "Quero número 1,2,3"
-  if (textoBaixo.includes('quero') || textoBaixo.includes('numero') || textoBaixo.includes('número')) {
-    const nums = extrairNumeros(texto);
-    if (nums.length === 0) {
-      await enviar(Oi ${nome}! Me fala os números que você quer, ex: Quero número 1, 2, 3);
-      return;
-    }
-
-    const jaVendidos = nums.filter(n => vendidos[n]);
-    const jaReservados = nums.filter(n => reservas[n] && reservas[n].telefone !== telefone);
-    const livres = nums.filter(n => !vendidos[n] && !reservas[n]);
-
-    if (jaVendidos.length > 0) {
-      await enviar(Ops! Esses já foram vendidos: ${jaVendidos.join(', ')}. Disponíveis: ${listaDisponiveis()});
-      return;
-    }
-    if (jaReservados.length > 0) {
-      await enviar(Esses já estão reservados: ${jaReservados.join(', ')}. Escolhe outros!);
-      return;
-    }
-
-    livres.forEach(n => reservas[n] = { nome, telefone });
-    const total = livres.length * 5;
-    const numsFmt = livres.map(n => String(n).padStart(2,'0')).join(', ');
-
-    await enviar(✅ Reservei pra você: ${numsFmt}\nFaz o Pix de R$${total},00 para 15 99871-3782 e manda o comprovante aqui!);
-  }
+  } catch (e) { console.log('Erro enviar:', e.message); }
 }
 
-module.exports = { aoReceberMensagem };
+// Recebe mensagem do Evolution
+app.post('/webhook', async (req, res) => {
+  res.send('ok');
+  try {
+    const data = req.body?.data || req.body;
+    const msg = data?.message?.conversation || data?.message?.extendedTextMessage?.text || '';
+    if (!msg) return;
+
+    const telefone = (data?.key?.remoteJid || '').replace('@s.whatsapp.net', '');
+    const nome = data?.pushName || 'Amigo';
+    const souEu = !!data?.key?.fromMe;
+    const texto = msg;
+    const textoBaixo = texto.toLowerCase();
+
+    console.log('Chegou:', nome, telefone, texto);
+
+    // 1. VOCE ESCREVEU "pago ok" NO CHAT DA PESSOA
+    if (souEu && textoBaixo.includes('pago')) {
+      let numerosDaPessoa = [];
+      for (let n in reservas) {
+        if (reservas[n].telefone === telefone) numerosDaPessoa.push(n);
+      }
+      if (numerosDaPessoa.length === 0) return;
+      numerosDaPessoa.forEach(n => {
+        vendidos[n] = reservas[n].nome;
+        delete reservas[n];
+      });
+      const numsFmt = numerosDaPessoa.map(n => String(n).padStart(2,'0')).join(', ');
+      await enviar(telefone, ✅ Pagamento confirmado, ${nome}! Seus números são: ${numsFmt} 🍀 Boa sorte!);
+      return;
+    }
+
+    // Ignora mensagem sua que nao e pago
+    if (souEu) return;
+
+    // 2. PESSOA FALA "Quero numero 1,2,3"
+    if (textoBaixo.includes('quero') || textoBaixo.includes('numero') || textoBaixo.includes('número')) {
+      const nums = extrairNumeros(texto);
+      if (nums.length === 0) {
+        await enviar(telefone, Oi ${nome}! Me fala os números que você quer, ex: Quero número 1, 2, 3);
+        return;
+      }
+      const jaVendidos = nums.filter(n => vendidos[n]);
+      if (jaVendidos.length > 0) {
+        await enviar(telefone, Ops! Esses já foram vendidos: ${jaVendidos.join(', ')}. Disponíveis: ${listaDisponiveis()});
+        return;
+      }
+      const livres = nums.filter(n => !vendidos[n] && !reservas[n]);
+      livres.forEach(n => reservas[n] = { nome, telefone });
+      const total = livres.length * 5;
+      const numsFmt = livres.map(n => String(n).padStart(2,'0')).join(', ');
+      await enviar(telefone, ✅ Reservei pra você: ${numsFmt}\nFaz o Pix de R$${total},00 para 15 99871-3782 e manda o comprovante aqui!);
+    }
+  } catch (e) { console.log('Erro webhook:', e.message); }
+});
+
+app.get('/', (req, res) => res.send('Bot Itape da Sorte ON'));
+app.listen(PORT, () => console.log('Bot ligado na porta ' + PORT));
