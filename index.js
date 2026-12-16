@@ -7,89 +7,119 @@ const API_KEY = process.env.EVOLUTION_API_KEY;
 const INSTANCE = process.env.INSTANCE_NAME;
 const PORT = process.env.PORT || 3000;
 
-// Memoria - vendidos e reservas
-let vendidos = {}; // numero -> nome
-let reservas = {}; // numero -> { nome, telefone }
+let vendidos = {};
+let reservas = {};
 
 function extrairNumeros(texto) {
   const m = texto.match(/\d+/g);
   if (!m) return [];
-  return [...new Set(m.map(n => parseInt(n)).filter(n => n >= 0 && n <= 99))];
+  const unicos = [];
+  for (let i = 0; i < m.length; i++) {
+    const n = parseInt(m[i]);
+    if (n >= 0 && n <= 99 && unicos.indexOf(n) === -1) unicos.push(n);
+  }
+  return unicos;
 }
 
 function listaDisponiveis() {
   let lista = [];
   for (let i = 0; i <= 99; i++) {
-    if (!vendidos[i] && !reservas[i]) lista.push(String(i).padStart(2, '0'));
+    if (!vendidos[i] && !reservas[i]) {
+      let s = String(i);
+      if (s.length === 1) s = '0' + s;
+      lista.push(s);
+    }
   }
   return lista.join(' ');
 }
 
+function fmt(n) {
+  let s = String(n);
+  if (s.length === 1) s = '0' + s;
+  return s;
+}
+
 async function enviar(telefone, texto) {
   try {
-    await fetch(${EVOLUTION_URL}/message/sendText/${INSTANCE}, {
+    const url = EVOLUTION_URL + '/message/sendText/' + INSTANCE;
+    await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': API_KEY },
       body: JSON.stringify({ number: telefone, text: texto })
     });
-  } catch (e) { console.log('Erro enviar:', e.message); }
+  } catch (e) { console.log('Erro enviar: ' + e.message); }
 }
 
-// Recebe mensagem do Evolution
 app.post('/webhook', async (req, res) => {
   res.send('ok');
   try {
-    const data = req.body?.data || req.body;
-    const msg = data?.message?.conversation || data?.message?.extendedTextMessage?.text || '';
+    const data = req.body ? (req.body.data || req.body) : {};
+    let msg = '';
+    if (data.message && data.message.conversation) msg = data.message.conversation;
+    else if (data.message && data.message.extendedTextMessage && data.message.extendedTextMessage.text) msg = data.message.extendedTextMessage.text;
     if (!msg) return;
 
-    const telefone = (data?.key?.remoteJid || '').replace('@s.whatsapp.net', '');
-    const nome = data?.pushName || 'Amigo';
-    const souEu = !!data?.key?.fromMe;
+    const telefone = (data.key && data.key.remoteJid ? data.key.remoteJid : '').replace('@s.whatsapp.net', '');
+    const nome = data.pushName || 'Amigo';
+    const souEu = data.key && data.key.fromMe ? true : false;
     const texto = msg;
     const textoBaixo = texto.toLowerCase();
 
-    console.log('Chegou:', nome, telefone, texto);
+    console.log('Chegou: ' + nome + ' ' + telefone + ' ' + texto);
 
-    // 1. VOCE ESCREVEU "pago ok" NO CHAT DA PESSOA
-    if (souEu && textoBaixo.includes('pago')) {
+    if (souEu && textoBaixo.indexOf('pago') !== -1) {
       let numerosDaPessoa = [];
       for (let n in reservas) {
         if (reservas[n].telefone === telefone) numerosDaPessoa.push(n);
       }
       if (numerosDaPessoa.length === 0) return;
-      numerosDaPessoa.forEach(n => {
+      for (let i = 0; i < numerosDaPessoa.length; i++) {
+        const n = numerosDaPessoa[i];
         vendidos[n] = reservas[n].nome;
         delete reservas[n];
-      });
-      const numsFmt = numerosDaPessoa.map(n => String(n).padStart(2,'0')).join(', ');
-      await enviar(telefone, ✅ Pagamento confirmado, ${nome}! Seus números são: ${numsFmt} 🍀 Boa sorte!);
+      }
+      let numsFmt = '';
+      for (let i = 0; i < numerosDaPessoa.length; i++) {
+        if (i > 0) numsFmt += ', ';
+        numsFmt += fmt(numerosDaPessoa[i]);
+      }
+      await enviar(telefone, 'Pagamento confirmado, ' + nome + '! Seus numeros sao: ' + numsFmt + ' Boa sorte!');
       return;
     }
 
-    // Ignora mensagem sua que nao e pago
     if (souEu) return;
 
-    // 2. PESSOA FALA "Quero numero 1,2,3"
-    if (textoBaixo.includes('quero') || textoBaixo.includes('numero') || textoBaixo.includes('número')) {
+    if (textoBaixo.indexOf('quero') !== -1 || textoBaixo.indexOf('numero') !== -1 || textoBaixo.indexOf('número') !== -1) {
       const nums = extrairNumeros(texto);
       if (nums.length === 0) {
-        await enviar(telefone, Oi ${nome}! Me fala os números que você quer, ex: Quero número 1, 2, 3);
+        await enviar(telefone, 'Oi ' + nome + '! Me fala os numeros que voce quer, ex: Quero numero 1, 2, 3');
         return;
       }
-      const jaVendidos = nums.filter(n => vendidos[n]);
+      let jaVendidos = [];
+      for (let i = 0; i < nums.length; i++) {
+        if (vendidos[nums[i]]) jaVendidos.push(nums[i]);
+      }
       if (jaVendidos.length > 0) {
-        await enviar(telefone, Ops! Esses já foram vendidos: ${jaVendidos.join(', ')}. Disponíveis: ${listaDisponiveis()});
+        await enviar(telefone, 'Ops! Esses ja foram vendidos: ' + jaVendidos.join(', ') + '. Disponiveis: ' + listaDisponiveis());
         return;
       }
-      const livres = nums.filter(n => !vendidos[n] && !reservas[n]);
-      livres.forEach(n => reservas[n] = { nome, telefone });
+      let livres = [];
+      for (let i = 0; i < nums.length; i++) {
+        if (!vendidos[nums[i]] && !reservas[nums[i]]) livres.push(nums[i]);
+      }
+      for (let i = 0; i < livres.length; i++) {
+        reservas[livres[i]] = { nome: nome, telefone: telefone };
+      }
       const total = livres.length * 5;
-      const numsFmt = livres.map(n => String(n).padStart(2,'0')).join(', ');
-      await enviar(telefone, ✅ Reservei pra você: ${numsFmt}\nFaz o Pix de R$${total},00 para 15 99871-3782 e manda o comprovante aqui!);
+      let numsFmt = '';
+      for (let i = 0; i < livres.length; i++) {
+        if (i > 0) numsFmt += ', ';
+        numsFmt += fmt(livres[i]);
+      }
+      await enviar(telefone, 'Reservei pra voce: ' + numsFmt + ' Faz o Pix de R$' + total + ',00 para 15 99871-3782 e manda o comprovante aqui!');
     }
-  } catch (e) { console.log('Erro webhook:', e.message); }
+  } catch (e) { console.log('Erro webhook: ' + e.message); }
 });
 
-app.get('/', (req, res) => res.send('Bot Itape da Sorte ON'));
-app.listen(PORT, () => console.log('Bot ligado na porta ' + PORT));
+app.get('/', function(req, res) { res.send('Bot Itape da Sorte ON'); });
+app.listen(PORT, function() { console.log('Bot ligado na porta ' + PORT); });
