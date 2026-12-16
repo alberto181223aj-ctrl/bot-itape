@@ -35,10 +35,18 @@ function listaDisponiveis() {
   return lista.join(' ');
 }
 
+function listaPagos() {
+  let lista = [];
+  for (let n in vendidos) {
+    lista.push(fmt(n) + ' - ' + vendidos[n]);
+  }
+  if (lista.length === 0) return 'Nenhum numero pago ainda';
+  return lista.join('\n');
+}
+
 async function enviar(telefone, texto) {
   try {
     const url = EVOLUTION_URL + '/message/sendText/' + INSTANCE;
-    console.log('Tentando enviar para: ' + telefone);
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'apikey': API_KEY },
@@ -47,6 +55,11 @@ async function enviar(telefone, texto) {
     const txt = await r.text();
     console.log('Resposta Evolution: ' + r.status + ' ' + txt);
   } catch (e) { console.log('Erro enviar: ' + e.message); }
+}
+
+async function enviarListas(telefone) {
+  await enviar(telefone, 'Numeros DISPONIVEIS: ' + listaDisponiveis());
+  await enviar(telefone, 'Numeros PAGOS:\n' + listaPagos());
 }
 
 app.post('/webhook', async (req, res) => {
@@ -77,51 +90,4 @@ app.post('/webhook', async (req, res) => {
       if (numerosDaPessoa.length === 0) return;
       for (let i = 0; i < numerosDaPessoa.length; i++) {
         const n = numerosDaPessoa[i];
-        vendidos[n] = reservas[n].nome;
-        delete reservas[n];
-      }
-      let numsFmt = '';
-      for (let i = 0; i < numerosDaPessoa.length; i++) {
-        if (i > 0) numsFmt += ', ';
-        numsFmt += fmt(numerosDaPessoa[i]);
-      }
-      await enviar(telefone, 'Pagamento confirmado, ' + nome + '! Seus numeros sao: ' + numsFmt + ' Boa sorte!');
-      return;
-    }
-
-    if (souEu) return;
-
-    if (textoBaixo.indexOf('quero') !== -1 || textoBaixo.indexOf('numero') !== -1 || textoBaixo.indexOf('número') !== -1) {
-      const nums = extrairNumeros(texto);
-      if (nums.length === 0) {
-        await enviar(telefone, 'Oi ' + nome + '! Me fala os numeros que voce quer, ex: Quero numero 1, 2, 3');
-        return;
-      }
-      let jaVendidos = [];
-      for (let i = 0; i < nums.length; i++) {
-        if (vendidos[nums[i]]) jaVendidos.push(nums[i]);
-      }
-      if (jaVendidos.length > 0) {
-        await enviar(telefone, 'Ops! Esses ja foram vendidos: ' + jaVendidos.join(', ') + '. Disponiveis: ' + listaDisponiveis());
-        return;
-      }
-      let livres = [];
-      for (let i = 0; i < nums.length; i++) {
-        if (!vendidos[nums[i]] && !reservas[nums[i]]) livres.push(nums[i]);
-      }
-      for (let i = 0; i < livres.length; i++) {
-        reservas[livres[i]] = { nome: nome, telefone: telefone };
-      }
-      const total = livres.length * 5;
-      let numsFmt = '';
-      for (let i = 0; i < livres.length; i++) {
-        if (i > 0) numsFmt += ', ';
-        numsFmt += fmt(livres[i]);
-      }
-      await enviar(telefone, 'Reservei pra voce: ' + numsFmt + ' Faz o Pix de R$' + total + ',00 para 15 99871-3782 e manda o comprovante aqui!');
-    }
-  } catch (e) { console.log('Erro webhook: ' + e.message); }
-});
-
-app.get('/', function(req, res) { res.send('Bot Itape da Sorte ON'); });
-app.listen(PORT, function() { console.log('Bot ligado na porta ' + PORT); });
+        vendidos[n] = reservas[n].
